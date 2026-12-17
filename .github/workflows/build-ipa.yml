@@ -1,0 +1,29 @@
+name: Build IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: |
+          ls /Applications | grep -i xcode || true
+          sudo xcode-select -s /Applications/Xcode.app/Contents/Developer || true
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+      - name: Build unsigned IPA
+        run: zsh scripts/build.sh
+      - name: Collect IPA
+        run: |
+          mkdir -p dist
+          cp ../*.ipa dist/ || cp *.ipa dist/
+          ls -lh dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GlassForSlabs-IPA
+          path: dist/*.ipa
