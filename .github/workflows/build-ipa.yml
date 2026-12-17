@@ -7,13 +7,19 @@ on:
 
 jobs:
   build:
-    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - name: Select Xcode
         run: |
           ls /Applications | grep -i xcode || true
-          sudo xcode-select -s /Applications/Xcode.app/Contents/Developer || true
+          for app in /Applications/Xcode_26*.app /Applications/Xcode.app; do
+            if [ -d "$app" ]; then sudo xcode-select -s "$app/Contents/Developer"; break; fi
+          done
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
       - name: Build unsigned IPA
@@ -25,5 +31,5 @@ jobs:
           ls -lh dist
       - uses: actions/upload-artifact@v4
         with:
-          name: GlassForSlabs-IPA
+          name: GlassForSlabs-IPA-${{ matrix.os }}
           path: dist/*.ipa
