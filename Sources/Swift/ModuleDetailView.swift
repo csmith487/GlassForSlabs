@@ -107,6 +107,8 @@ struct ModuleDetailView: View {
             }
         }
         .scrollEdgeEffectStyle(.soft, for: .vertical)
+        .scrollContentBackground(.hidden)
+        .background(GlassTheme.background.ignoresSafeArea())
         .navigationTitle(module.title)
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {

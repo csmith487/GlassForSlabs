@@ -1,5 +1,18 @@
 import SwiftUI
 
+// MARK: - 主题（深色玻璃风）
+
+enum GlassTheme {
+    static let background = LinearGradient(
+        colors: [Color(red: 0.03, green: 0.05, blue: 0.11),
+                 Color(red: 0.07, green: 0.08, blue: 0.18),
+                 Color(red: 0.05, green: 0.04, blue: 0.10)],
+        startPoint: .topLeading, endPoint: .bottomTrailing)
+    static let card = Color.white.opacity(0.07)
+    static let cardStroke = Color.white.opacity(0.10)
+    static let accent = Color(red: 0.45, green: 0.55, blue: 1.0)
+}
+
 // MARK: - 通用组件
 
 struct ModuleIcon: View {
@@ -39,8 +52,14 @@ struct RootView: View {
 
     private func moduleRow(_ module: AppModule) -> some View {
         HStack(spacing: 14) {
-            ModuleIcon(module: module, size: 40)
-            Text(module.title)
+            ModuleIcon(module: module, size: 46)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(module.title).font(.body.weight(.medium))
+                Text(module.tag)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
             Spacer(minLength: 0)
             if let result = state.outcomes[module.id] {
                 Label(result.ok ? "成功" : "失败",
@@ -50,7 +69,60 @@ struct RootView: View {
                     .accessibilityLabel(result.ok ? "最近操作成功" : "最近操作失败")
             }
         }
-        .padding(.vertical, 3)
+        .padding(.vertical, 6)
+        .listRowBackground(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(GlassTheme.card)
+                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .stroke(GlassTheme.cardStroke, lineWidth: 1))
+                .padding(.vertical, 4)
+                .padding(.horizontal, 2)
+        )
+        .listRowSeparator(.hidden)
+    }
+
+    private var headerCard: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 14) {
+                Image("AppLogo")
+                    .resizable()
+                    .frame(width: 54, height: 54)
+                    .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("直板也要玻璃").font(.title3.bold())
+                    Text("为直板 iPhone 开启各应用的液态玻璃。")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Divider().overlay(Color.white.opacity(0.12))
+            HStack {
+                stat("\(state.enabledStates.values.filter { $0 }.count)", "已开启")
+                Spacer()
+                stat("\(AppModule.all.count)", "支持应用")
+                Spacer()
+                stat("iOS 26+", "系统要求")
+            }
+        }
+        .padding(18)
+        .background(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(GlassTheme.card)
+                .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .stroke(GlassTheme.cardStroke, lineWidth: 1))
+        )
+        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+    }
+
+    private func stat(_ value: String, _ label: String) -> some View {
+        VStack(spacing: 3) {
+            Text(value).font(.title3.bold())
+            Text(label).font(.caption).foregroundStyle(.secondary)
+        }
+        .frame(minWidth: 64)
     }
 
     /// 批量操作：按列表顺序对已选应用依次执行现有的开关逻辑。
@@ -63,6 +135,9 @@ struct RootView: View {
     var body: some View {
         NavigationStack {
             List(selection: selecting ? $selectedIDs : nil) {
+                if !selecting {
+                    Section { headerCard }
+                }
                 Section {
                     ForEach(AppModule.all) { module in
                         if selecting {
@@ -84,6 +159,8 @@ struct RootView: View {
                 }
             }
             .scrollEdgeEffectStyle(.soft, for: .vertical)
+            .scrollContentBackground(.hidden)
+            .background(GlassTheme.background.ignoresSafeArea())
             .listStyle(.insetGrouped)
             .safeAreaBar(edge: .bottom) {
                 if selecting {

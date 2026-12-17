@@ -86,6 +86,8 @@ struct SourcesView: View {
             }
         }
         .scrollEdgeEffectStyle(.soft, for: .vertical)
+        .scrollContentBackground(.hidden)
+        .background(GlassTheme.background.ignoresSafeArea())
         .navigationTitle("来源与致谢")
         .navigationBarTitleDisplayMode(.inline)
     }
