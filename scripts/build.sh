@@ -3,7 +3,11 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
-export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+if [ -z "${DEVELOPER_DIR:-}" ]; then
+  for app in /Applications/Xcode_26*.app(N) /Applications/Xcode.app; do
+    if [ -d "$app" ]; then export DEVELOPER_DIR="$app/Contents/Developer"; break; fi
+  done
+fi
 SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
 TARGET="arm64-apple-ios26.0"
 MINVER="-miphoneos-version-min=26.0"
@@ -23,7 +27,7 @@ for f in Sources/ObjC/*.m; do
 done
 
 echo "== 2/5 编译 SwiftUI =="
-(cd "$BUILD/swiftobj" && rm -f ./*.o && xcrun swiftc -sdk "$SDK" -target "$TARGET" -parse-as-library -O \
+(cd "$BUILD/swiftobj" && rm -f ./*.o(N) && xcrun swiftc -sdk "$SDK" -target "$TARGET" -parse-as-library -O \
   -I "$ROOT/Sources/ObjC" -import-objc-header "$ROOT/Sources/ZhiBanGlass-Bridging-Header.h" \
   -module-name "$APPNAME" -Xfrontend -disable-sandbox -c "$ROOT"/Sources/Swift/*.swift)
 
