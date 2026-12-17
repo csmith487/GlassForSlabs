@@ -195,8 +195,20 @@ final class AppState: ObservableObject {
     @Published var running: Set<String> = []
     @Published var enabledStates: [String: Bool] = [:]
     @Published var showStartupNotice: Bool = !UserDefaults.standard.bool(forKey: "ZBStartupNoticeAcknowledged")
+    /// 用户自助添加的自定义应用（2.2），持久化为 UserDefaults 里的 Codable JSON。
+    @Published var customModules: [CustomModuleDef] = []
+    /// 一键检查全部的进度（done/total），checkingAll 为真时首页显示进度。
+    @Published var checkingAll = false
+    @Published var checkProgressDone = 0
+    @Published var checkProgressTotal = 0
+
+    private static let customModulesKey = "ZBCustomModulesJSON"
 
     init() {
+        if let data = UserDefaults.standard.data(forKey: Self.customModulesKey),
+           let defs = try? JSONDecoder().decode([CustomModuleDef].self, from: data) {
+            customModules = defs
+        }
         // 更换 Bundle ID 后，把旧 App 容器里的原始备份迁到新容器。
         DispatchQueue.global(qos: .utility).sync {
             ZBMigrateLegacyBackups()
@@ -402,6 +414,153 @@ final class AppState: ObservableObject {
     private func recordBatchResult(_ module: AppModule, ok: Bool, on: Bool) {
         guard ok else { return }
         UserDefaults.standard.set(on, forKey: "ZBEnabled_\(module.id)")
+    }
+
+    // MARK: - 自定义应用（2.2）
+
+    private func persistCustomModules() {
+        if let data = try? JSONEncoder().encode(customModules) {
+            UserDefaults.standard.set(data, forKey: Self.customModulesKey)
+        }
+    }
+
+    /// 新增或更新（按 id 匹配）一条自定义规则。
+    func saveCustomModule(_ def: CustomModuleDef) {
+        if let index = customModules.firstIndex(where: { $0.id == def.id }) {
+            customModules[index] = def
+        } else {
+            customModules.append(def)
+        }
+        persistCustomModules()
+    }
+
+    func deleteCustomModule(_ def: CustomModuleDef) {
+        customModules.removeAll { $0.id == def.id }
+        enabledStates.removeValue(forKey: def.stateKey)
+        outcomes.removeValue(forKey: def.stateKey)
+        logs.removeValue(forKey: def.stateKey)
+        UserDefaults.standard.removeObject(forKey: "ZBEnabled_\(def.stateKey)")
+        persistCustomModules()
+    }
+
+    /// 导入规则：id 与现有冲突时生成新 id，绝不覆盖已有规则。
+    func importCustomModules(_ defs: [CustomModuleDef]) {
+        var existing = Set(customModules.map(\.id))
+        for var def in defs {
+            if existing.contains(def.id) {
+                def.id = UUID().uuidString
+            }
+            existing.insert(def.id)
+            customModules.append(def)
+        }
+        persistCustomModules()
+    }
+
+    /// 自定义应用的操作，走通用引擎 ZBCustomStore，结果记录方式与内置模块一致。
+    func runCustom(_ def: CustomModuleDef, action: ModuleAction, completion: ((Bool) -> Void)? = nil) {
+        let key = def.stateKey
+        guard !running.contains(key) else { completion?(false); return }
+        running.insert(key)
+        let definition = def.engineDefinition
+        DispatchQueue.global(qos: .userInitiated).async {
+            let log = NSMutableString()
+            let result: ZBResult
+            switch action {
+            case .inspect: result = ZBCustomStore.inspectDefinition(definition, log: log)
+            case .enable: result = ZBCustomStore.setEnabled(true, definition: definition, log: log)
+            case .disable: result = ZBCustomStore.setEnabled(false, definition: definition, log: log)
+            case .restore: result = ZBCustomStore.restoreDefinition(definition, log: log)
+            }
+            let outcome = OperationOutcome(ok: result.ok, message: result.message, date: Date())
+            let logText = result.log
+            let enabledInfo = (result.info["enabled"] as? NSNumber)?.boolValue
+            DispatchQueue.main.async {
+                self.outcomes[key] = outcome
+                self.logs[key] = logText
+                if let enabledInfo {
+                    self.enabledStates[key] = enabledInfo
+                    UserDefaults.standard.set(enabledInfo, forKey: "ZBEnabled_\(key)")
+                }
+                self.running.remove(key)
+                UINotificationFeedbackGenerator().notificationOccurred(result.ok ? .success : .error)
+                completion?(result.ok)
+            }
+        }
+    }
+
+    /// 自定义开关：打开写开启值；关闭优先还原原始备份，无备份时退回写入关闭值。
+    func setCustomToggle(_ def: CustomModuleDef, on: Bool, completion: @escaping (Bool) -> Void) {
+        guard !running.contains(def.stateKey) else { completion(false); return }
+        if on {
+            runCustom(def, action: .enable, completion: completion)
+            return
+        }
+        runCustom(def, action: .restore) { [weak self] ok in
+            guard let self else { completion(ok); return }
+            if ok {
+                self.enabledStates[def.stateKey] = false
+                UserDefaults.standard.set(false, forKey: "ZBEnabled_\(def.stateKey)")
+                completion(true)
+                return
+            }
+            self.runCustom(def, action: .disable) { [weak self] ok2 in
+                if ok2 {
+                    self?.enabledStates[def.stateKey] = false
+                    UserDefaults.standard.set(false, forKey: "ZBEnabled_\(def.stateKey)")
+                }
+                completion(ok2)
+            }
+        }
+    }
+
+    // MARK: - 一键检查全部（2.2）
+
+    /// 逐个 inspect 内置 + 自定义模块，更新 enabledStates 显示真实状态。
+    /// 每个 inspect 都在后台队列执行并串行推进，不卡 UI；首页用 checkingAll + 进度计数提示。
+    func inspectAll() {
+        guard !checkingAll else { return }
+        let builtins = AppModule.all
+        let customs = customModules
+        checkingAll = true
+        checkProgressDone = 0
+        checkProgressTotal = builtins.count + customs.count
+        inspectAllBuiltinStep(builtins, index: 0) { [weak self] in
+            guard let self else { return }
+            self.inspectAllCustomStep(customs, index: 0) { [weak self] in
+                self?.checkingAll = false
+            }
+        }
+    }
+
+    private func inspectAllBuiltinStep(_ modules: [AppModule], index: Int, done: @escaping () -> Void) {
+        guard index < modules.count else { done(); return }
+        let module = modules[index]
+        if running.contains(module.id) {
+            // 正在操作中的应用跳过检查，避免与现有操作冲突。
+            checkProgressDone += 1
+            inspectAllBuiltinStep(modules, index: index + 1, done: done)
+            return
+        }
+        run(module, action: .inspect) { [weak self] _ in
+            guard let self else { return }
+            self.checkProgressDone += 1
+            self.inspectAllBuiltinStep(modules, index: index + 1, done: done)
+        }
+    }
+
+    private func inspectAllCustomStep(_ defs: [CustomModuleDef], index: Int, done: @escaping () -> Void) {
+        guard index < defs.count else { done(); return }
+        let def = defs[index]
+        if running.contains(def.stateKey) {
+            checkProgressDone += 1
+            inspectAllCustomStep(defs, index: index + 1, done: done)
+            return
+        }
+        runCustom(def, action: .inspect) { [weak self] _ in
+            guard let self else { return }
+            self.checkProgressDone += 1
+            self.inspectAllCustomStep(defs, index: index + 1, done: done)
+        }
     }
 
 }

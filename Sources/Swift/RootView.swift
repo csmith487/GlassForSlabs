@@ -47,6 +47,8 @@ struct ModuleIcon: View {
 struct RootView: View {
     @EnvironmentObject private var state: AppState
     @State private var showSources = false
+    @State private var showAddCustom = false
+    @State private var showImportCustom = false
     @State private var selecting = false
     @State private var selectedIDs: Set<String> = []
 
@@ -61,6 +63,11 @@ struct RootView: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
+            if state.enabledStates[module.id] == true {
+                Text("已开启")
+                    .font(.caption.bold())
+                    .foregroundStyle(.green)
+            }
             if let result = state.outcomes[module.id] {
                 Label(result.ok ? "成功" : "失败",
                       systemImage: result.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
@@ -100,7 +107,7 @@ struct RootView: View {
             HStack {
                 stat("\(state.enabledStates.values.filter { $0 }.count)", "已开启")
                 Spacer()
-                stat("\(AppModule.all.count)", "支持应用")
+                stat("\(AppModule.all.count + state.customModules.count)", "支持应用")
                 Spacer()
                 stat("iOS 26+", "系统要求")
             }
@@ -125,6 +132,42 @@ struct RootView: View {
         .frame(minWidth: 64)
     }
 
+    private func customRow(_ def: CustomModuleDef) -> some View {
+        HStack(spacing: 14) {
+            CustomModuleIcon(size: 46)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(def.name).font(.body.weight(.medium))
+                Text(def.bundleID)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            if state.enabledStates[def.stateKey] == true {
+                Text("已开启")
+                    .font(.caption.bold())
+                    .foregroundStyle(.green)
+            }
+            if let result = state.outcomes[def.stateKey] {
+                Label(result.ok ? "成功" : "失败",
+                      systemImage: result.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                    .labelStyle(.iconOnly)
+                    .foregroundStyle(result.ok ? Color.green : Color.orange)
+                    .accessibilityLabel(result.ok ? "最近操作成功" : "最近操作失败")
+            }
+        }
+        .padding(.vertical, 6)
+        .listRowBackground(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(GlassTheme.card)
+                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .stroke(GlassTheme.cardStroke, lineWidth: 1))
+                .padding(.vertical, 4)
+                .padding(.horizontal, 2)
+        )
+        .listRowSeparator(.hidden)
+    }
+
     /// 批量操作：按列表顺序对已选应用依次执行现有的开关逻辑。
     private func applyBatch(on: Bool) {
         let modules = AppModule.all.filter { selectedIDs.contains($0.id) }
@@ -137,6 +180,25 @@ struct RootView: View {
             List(selection: selecting ? $selectedIDs : nil) {
                 if !selecting {
                     Section { headerCard }
+                    if state.checkingAll {
+                        Section {
+                            HStack(spacing: 12) {
+                                ProgressView()
+                                Text("正在检查全部应用状态… \(state.checkProgressDone)/\(state.checkProgressTotal)")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .listRowBackground(
+                                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                    .fill(GlassTheme.card)
+                                    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                        .stroke(GlassTheme.cardStroke, lineWidth: 1))
+                                    .padding(.vertical, 4)
+                                    .padding(.horizontal, 2)
+                            )
+                            .listRowSeparator(.hidden)
+                        }
+                    }
                 }
                 Section {
                     ForEach(AppModule.all) { module in
@@ -156,6 +218,53 @@ struct RootView: View {
                         .foregroundStyle(.orange)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityLabel("警告，操作前请先完全退出目标应用")
+                }
+                if !selecting {
+                    Section {
+                        if state.customModules.isEmpty {
+                            Button {
+                                showAddCustom = true
+                            } label: {
+                                Label("添加自定义应用", systemImage: "plus.circle.fill")
+                            }
+                            .listRowBackground(
+                                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                    .fill(GlassTheme.card)
+                                    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                        .stroke(GlassTheme.cardStroke, lineWidth: 1))
+                                    .padding(.vertical, 4)
+                                    .padding(.horizontal, 2)
+                            )
+                            .listRowSeparator(.hidden)
+                        } else {
+                            ForEach(state.customModules) { def in
+                                NavigationLink(value: def) {
+                                    customRow(def)
+                                }
+                                .contextMenu {
+                                    Button {
+                                        UIPasteboard.general.string = def.exportJSON
+                                    } label: {
+                                        Label("导出规则（复制 JSON）", systemImage: "doc.on.doc")
+                                    }
+                                    Button(role: .destructive) {
+                                        state.deleteCustomModule(def)
+                                    } label: {
+                                        Label("删除", systemImage: "trash")
+                                    }
+                                }
+                            }
+                            .onDelete { offsets in
+                                for index in offsets {
+                                    state.deleteCustomModule(state.customModules[index])
+                                }
+                            }
+                        }
+                    } header: {
+                        Text("自定义应用")
+                    } footer: {
+                        Text("自己填包名、配置文件路径和开关字段，就能为任意应用添加开关；规则可导出 JSON 分享给朋友导入。")
+                    }
                 }
             }
             .scrollEdgeEffectStyle(.soft, for: .vertical)
@@ -210,16 +319,50 @@ struct RootView: View {
                         }
                     }
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            showSources = true
-                        } label: {
-                            Label("来源与致谢", systemImage: "info.circle")
+                        HStack(spacing: 16) {
+                            Button {
+                                state.inspectAll()
+                            } label: {
+                                Label("一键检查全部", systemImage: "arrow.clockwise")
+                                    .labelStyle(.iconOnly)
+                            }
+                            .disabled(state.checkingAll)
+                            Menu {
+                                Button {
+                                    showAddCustom = true
+                                } label: {
+                                    Label("添加自定义应用", systemImage: "plus")
+                                }
+                                Button {
+                                    showImportCustom = true
+                                } label: {
+                                    Label("导入规则", systemImage: "square.and.arrow.down")
+                                }
+                            } label: {
+                                Label("添加", systemImage: "plus.circle")
+                                    .labelStyle(.iconOnly)
+                            }
+                            Button {
+                                showSources = true
+                            } label: {
+                                Label("来源与致谢", systemImage: "info.circle")
+                                    .labelStyle(.iconOnly)
+                            }
                         }
                     }
                 }
             }
             .navigationDestination(for: AppModule.self) { module in
                 ModuleDetailView(module: module)
+            }
+            .navigationDestination(for: CustomModuleDef.self) { def in
+                CustomModuleDetailView(defID: def.id)
+            }
+            .sheet(isPresented: $showAddCustom) {
+                CustomModuleEditorView(def: nil)
+            }
+            .sheet(isPresented: $showImportCustom) {
+                CustomModuleImportView()
             }
             .navigationDestination(isPresented: $showSources) {
                 SourcesView()
