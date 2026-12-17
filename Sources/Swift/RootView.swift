@@ -97,7 +97,7 @@ struct RootView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("直板也要玻璃").font(.title3.bold())
+                    Text("液态玻璃").font(.title3.bold())
                     Text("为直板 iPhone 开启各应用的液态玻璃。")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
@@ -295,7 +295,7 @@ struct RootView: View {
                 }
             }
             .environment(\.editMode, .constant(selecting ? .active : .inactive))
-            .navigationTitle(selecting ? "已选 \(selectedIDs.count) 个应用" : "直板也要玻璃")
+            .navigationTitle(selecting ? "已选 \(selectedIDs.count) 个应用" : "液态玻璃")
             .toolbar {
                 if selecting {
                     ToolbarItem(placement: .topBarLeading) {
@@ -388,7 +388,7 @@ struct StartupNoticeView: View {
                         .frame(width: 96, height: 96)
                         .shadow(color: .black.opacity(0.1), radius: 12, y: 5)
                         .accessibilityHidden(true)
-                    Text("欢迎使用\n直板也要玻璃")
+                    Text("欢迎使用\n液态玻璃")
                         .font(.largeTitle.bold())
                         .accessibilityAddTraits(.isHeader)
                     Text("为每个应用单独设置液态玻璃效果。")
