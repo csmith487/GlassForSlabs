@@ -125,4 +125,15 @@ void ZBMigrateLegacyBackups(void);
 + (ZBResult *)restoreLog:(NSMutableString *)log;
 @end
 
+#pragma mark - 自定义应用（用户自助添加，通用配置引擎）
+
+/// definition 字典键：id / name / bundleID / relativePath / format（plist|json）/
+/// keyPath（点分隔）/ valueType（bool|string|number）/ onValue / offValue（字符串）/ freeze（NSNumber）。
+/// info[@"enabled"] 表示当前值是否等于开启值。
+@interface ZBCustomStore : NSObject
++ (ZBResult *)inspectDefinition:(NSDictionary *)definition log:(NSMutableString *)log;
++ (ZBResult *)setEnabled:(BOOL)enabled definition:(NSDictionary *)definition log:(NSMutableString *)log;
++ (ZBResult *)restoreDefinition:(NSDictionary *)definition log:(NSMutableString *)log;
+@end
+
 NS_ASSUME_NONNULL_END
